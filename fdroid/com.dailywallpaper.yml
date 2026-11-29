@@ -31,10 +31,17 @@ Builds:
       - yes
     output: app/build/outputs/apk/release/app-release-unsigned.apk
 
+  - versionName: '2.0.2'
+    versionCode: 7
+    commit: d180e92958e81ab150ac19209480bcc8fed693dd
+    gradle:
+      - yes
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+
 AntiFeatures:
   - NonFreeNet
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '2.0.1'
-CurrentVersionCode: 6
+CurrentVersion: '2.0.2'
+CurrentVersionCode: 7
