@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         updateExactAlarmUi()
         loadHistory()
+        updateCompatHint()
 
         // 从"未生效"通知点进来时，直接打开系统壁纸界面
         if (intent.getBooleanExtra(EXTRA_OPEN_COMPAT, false)) {
@@ -91,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         // 从设置页返回后刷新精确闹钟权限状态
         updateExactAlarmUi()
         loadHistory()
+        updateCompatHint()
     }
 
     private fun bindViews() {
@@ -145,7 +147,17 @@ class MainActivity : AppCompatActivity() {
         btnSet.setOnClickListener { setCurrentWallpaper() }
 
         // 常驻兜底入口：各家 ROM / 第三方桌面对直接写入支持不一，走系统界面最稳
-        btnCompat.setOnClickListener { launchCompatSet() }
+        btnCompat.setOnClickListener {
+            prefs.compatPreferred = true
+            updateCompatHint()
+            launchCompatSet()
+        }
+
+        // 长按"设为壁纸"：查看本机壁纸诊断信息（可复制）
+        btnSet.setOnLongClickListener {
+            showDiagnostics()
+            true
+        }
 
         btnUpdate.setOnClickListener { updateNow() }
 
@@ -296,6 +308,9 @@ class MainActivity : AppCompatActivity() {
             result.onSuccess { r ->
                 prefs.lastApplyVerified = r.applied
                 prefs.lastApplyNote = r.message
+                prefs.lastApplyDetail = r.detail
+                prefs.compatPreferred = !r.applied
+                updateCompatHint()
                 if (r.applied) {
                     Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_SHORT).show()
                 } else {
@@ -329,8 +344,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 打开系统的「设为壁纸」界面（ACTION_ATTACH_DATA），失败再退到壁纸设置页 */
-    private fun launchCompatSet() {
-        val item = history.getOrNull(currentIndex)
+    private fun launchCompatSet() {        val item = history.getOrNull(currentIndex)
         if (item == null) {
             Toast.makeText(this, "还没有可设置的壁纸", Toast.LENGTH_SHORT).show()
             return
@@ -368,6 +382,39 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra(EXTRA_OPEN_COMPAT)
             launchCompatSet()
         }
+    }
+
+    /** 上次直接写入没被系统接受时，把兜底入口的文案换成更醒目的说辞 */
+    private fun updateCompatHint() {
+        btnCompat.text = if (prefs.compatPreferred) {
+            "上次没能直接换掉 · 点这里用系统方式设置"
+        } else {
+            getString(R.string.set_now_compat)
+        }
+    }
+
+    /** 长按"设为壁纸"：查看本机壁纸诊断（含桌面、尺寸、动态壁纸、各路径成败），可复制 */
+    private fun showDiagnostics() {
+        if (isFinishing || isDestroyed) return
+        val text = buildString {
+            append(prefs.lastApplyDetail.ifBlank {
+                "还没有设置记录：先点一次「设为壁纸」，再长按这里查看。"
+            })
+            append("\n\n当前壁纸文件：")
+            append(history.getOrNull(currentIndex)?.path ?: "无")
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("壁纸诊断")
+            .setMessage(text)
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(
+                    android.content.ClipData.newPlainText("每日壁纸诊断", text)
+                )
+                Toast.makeText(this, "已复制，可直接发给我", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     // ---------- 立即更新（必应今日壁纸） ----------

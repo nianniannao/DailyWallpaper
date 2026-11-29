@@ -47,6 +47,8 @@ class WallpaperWorker(
             prefs.lastUpdateDate = now
             prefs.lastApplyVerified = apply.applied
             prefs.lastApplyNote = apply.message
+            prefs.lastApplyDetail = apply.detail
+            prefs.compatPreferred = !apply.applied
             prefs.addHistory(
                 WallpaperHistoryItem(target.absolutePath, info.title, info.copyright, now)
             )

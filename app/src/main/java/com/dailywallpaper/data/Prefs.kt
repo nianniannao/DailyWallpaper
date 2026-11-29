@@ -53,6 +53,16 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_LAST_NOTE, "") ?: ""
         set(value) = sp.edit().putString(KEY_LAST_NOTE, value).apply()
 
+    /** 最近一次设置的诊断明细（各路径成败、桌面、尺寸等） */
+    var lastApplyDetail: String
+        get() = sp.getString(KEY_LAST_DETAIL, "") ?: ""
+        set(value) = sp.edit().putString(KEY_LAST_DETAIL, value).apply()
+
+    /** 本机直接写入被系统吞过：主界面把"用系统方式设置"提到更醒目的位置 */
+    var compatPreferred: Boolean
+        get() = sp.getBoolean(KEY_COMPAT_PREFERRED, false)
+        set(value) = sp.edit().putBoolean(KEY_COMPAT_PREFERRED, value).apply()
+
     // ---------- 壁纸历史 ----------
 
     /** 新增一条历史（最新的在最前），自动裁剪到上限 */
@@ -181,6 +191,8 @@ class Prefs(context: Context) {
         private const val KEY_LAST_DATE = "last_date"
         private const val KEY_LAST_VERIFIED = "last_verified"
         private const val KEY_LAST_NOTE = "last_note"
+        private const val KEY_LAST_DETAIL = "last_detail"
+        private const val KEY_COMPAT_PREFERRED = "compat_preferred"
         private const val KEY_H_PATHS = "h_paths"
         private const val KEY_H_TITLES = "h_titles"
         private const val KEY_H_COPY = "h_copy"

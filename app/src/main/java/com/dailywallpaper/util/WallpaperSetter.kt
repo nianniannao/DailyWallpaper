@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
@@ -40,7 +41,9 @@ object WallpaperSetter {
         val systemApplied: Boolean,
         val lockApplied: Boolean,
         val liveWallpaper: String?,
-        val message: String
+        val message: String,
+        /** 诊断明细（各写入路径的成败、尺寸、壁纸 id），用于"长按设为壁纸"排查 */
+        val detail: String = ""
     ) {
         val applied: Boolean get() = systemApplied
     }
@@ -50,18 +53,27 @@ object WallpaperSetter {
      */
     fun applyWallpaper(context: Context, imageFile: File): ApplyResult {
         if (!imageFile.isFile || imageFile.length() <= 0L) {
-            return ApplyResult(false, false, null, "壁纸文件不存在")
+            return ApplyResult(false, false, null, "壁纸文件不存在", "壁纸文件不存在或为空")
         }
         val wm = try {
             WallpaperManager.getInstance(context)
         } catch (t: Throwable) {
-            return ApplyResult(false, false, null, "系统壁纸服务不可用：${t.javaClass.simpleName}")
+            return ApplyResult(
+                false, false, null,
+                "系统壁纸服务不可用：${t.javaClass.simpleName}",
+                "WallpaperManager 获取失败：$t"
+            )
         }
 
         val live = liveWallpaperName(context, wm)
+        val target = desiredSize(context, wm)
 
-        val bitmap = decodeForWallpaper(context, wm, imageFile)
-            ?: return ApplyResult(false, false, live, "图片解码失败，无法设置")
+        val bitmap = decodeForWallpaper(imageFile, target.first, target.second)
+            ?: return ApplyResult(
+                false, false, live,
+                "图片解码失败，无法设置",
+                "图片解码失败：${imageFile.absolutePath}"
+            )
 
         val sourceSig = signature(bitmap)
         val beforeSystem = wallpaperId(wm, WallpaperManager.FLAG_SYSTEM)
@@ -94,6 +106,7 @@ object WallpaperSetter {
         // 系统落盘是异步的，最后再等一拍确认一次
         if (!applied) {
             applied = confirm(wm, beforeSystem, sourceSig, waitRounds = 6, firstDelay = 250)
+            if (!applied) failures += "回读校验未通过（id 未变且指纹不一致）"
         }
 
         // ---------- 锁屏：单独写，失败不影响主屏结论 ----------
@@ -111,9 +124,30 @@ object WallpaperSetter {
         // 动态壁纸在跑时，静态壁纸写得再成功也看不见——不能报"已换好"
         val visibleApplied = applied && live == null
         val message = buildMessage(visibleApplied, applied, lockApplied, live)
+        val detail = buildDetail(context, target, beforeSystem, wm, live, applied, lockApplied, failures)
         Log.i(TAG, "applyWallpaper: wrote=$applied visible=$visibleApplied lock=$lockApplied live=$live")
         if (bitmap.isRecycled.not()) bitmap.recycle()
-        return ApplyResult(visibleApplied, lockApplied && visibleApplied, live, message)
+        return ApplyResult(visibleApplied, lockApplied && visibleApplied, live, message, detail)
+    }
+
+    /** 系统期望的壁纸尺寸（回退屏幕分辨率） */
+    private fun desiredSize(context: Context, wm: WallpaperManager): Pair<Int, Int> {
+        var w = try {
+            wm.desiredMinimumWidth
+        } catch (_: Throwable) {
+            0
+        }
+        var h = try {
+            wm.desiredMinimumHeight
+        } catch (_: Throwable) {
+            0
+        }
+        if (w <= 0 || h <= 0) {
+            val dm = context.resources.displayMetrics
+            w = dm.widthPixels
+            h = dm.heightPixels
+        }
+        return w to h
     }
 
     /** 兼容通道：把图片交给系统/各 ROM 自己的壁纸界面去设置，兼容性最好 */
@@ -162,23 +196,7 @@ object WallpaperSetter {
     private fun authority(context: Context) = "${context.packageName}.fileprovider"
 
     /** 按系统期望的尺寸解码：既避免 4K 大图整块占内存，也避免写入后系统拉伸失真 */
-    private fun decodeForWallpaper(context: Context, wm: WallpaperManager, file: File): Bitmap? {
-        var targetW = try {
-            wm.desiredMinimumWidth
-        } catch (_: Throwable) {
-            0
-        }
-        var targetH = try {
-            wm.desiredMinimumHeight
-        } catch (_: Throwable) {
-            0
-        }
-        if (targetW <= 0 || targetH <= 0) {
-            val dm = context.resources.displayMetrics
-            targetW = dm.widthPixels
-            targetH = dm.heightPixels
-        }
-
+    private fun decodeForWallpaper(file: File, targetW: Int, targetH: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -360,6 +378,45 @@ object WallpaperSetter {
             sb.append("（多属于桌面/主题的壁纸管理策略拦截，用系统方式设置可以绕开）")
         }
         return sb.toString()
+    }
+
+    /** 诊断明细：机型、桌面、尺寸、动态壁纸、壁纸 id 前后、各路径成败 */
+    private fun buildDetail(
+        context: Context,
+        target: Pair<Int, Int>,
+        beforeSystemId: Int,
+        wm: WallpaperManager,
+        live: String?,
+        wrote: Boolean,
+        lockApplied: Boolean,
+        failures: List<String>
+    ): String {
+        val sb = StringBuilder()
+        sb.append("机型：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+        sb.append("系统：Android ").append(Build.VERSION.RELEASE)
+        sb.append("（SDK ").append(Build.VERSION.SDK_INT).append("）\n")
+        sb.append("桌面：").append(homePackage(context)).append('\n')
+        sb.append("期望壁纸尺寸：").append(target.first).append('x').append(target.second).append('\n')
+        sb.append("动态壁纸：").append(live ?: "无").append('\n')
+        sb.append("壁纸 id(SYSTEM)：").append(beforeSystemId)
+        sb.append(" → ").append(wallpaperId(wm, WallpaperManager.FLAG_SYSTEM)).append('\n')
+        sb.append("壁纸 id(LOCK)：").append(wallpaperId(wm, WallpaperManager.FLAG_LOCK)).append('\n')
+        sb.append("主屏写入：").append(if (wrote) "系统已接受" else "系统未接受").append('\n')
+        sb.append("锁屏写入：").append(if (lockApplied) "已生效" else "未单独生效").append('\n')
+        if (failures.isNotEmpty()) sb.append("路径明细：").append(failures.joinToString("；"))
+        return sb.toString()
+    }
+
+    /** 当前默认桌面（HOME）包名 */
+    private fun homePackage(context: Context): String {
+        return try {
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val info = context.packageManager
+                .resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+            info?.activityInfo?.packageName ?: "未知"
+        } catch (t: Throwable) {
+            "未知"
+        }
     }
 
     // ---- 图像指纹（16×16 灰度，抗尺寸/裁剪差异） ----

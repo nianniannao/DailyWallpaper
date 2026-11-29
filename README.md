@@ -2,11 +2,11 @@
 
 一款极简的安卓每日壁纸应用：联网抓取 **必应每日图片（4K UHD）**，每天凌晨 3:00 自动设置为主屏幕与锁屏壁纸，支持壁纸历史前后选择与**当日前 5 天壁纸在线浏览**。
 
-> 当前版本：**v2.0.2**（versionCode 7）—— 修复"提示设置成功但壁纸没换"
+> 当前版本：**v2.0.3**（versionCode 8）—— 修复"提示设置成功但壁纸没换"，并加入自适应兜底与壁纸诊断
 
 ## 下载安装
 
-- **APK 安装包**：[DailyWallpaper-2.0.2.apk](apk/DailyWallpaper-2.0.2.apk)（5.6 MB）
+- **APK 安装包**：[DailyWallpaper-2.0.3.apk](apk/DailyWallpaper-2.0.3.apk)（5.6 MB）
 - **Releases 页面**：<https://github.com/nianniannao/DailyWallpaper/releases/latest>
 
 安装步骤：下载 APK → 手机点击安装（允许未知来源）→ 首次打开时允许闹钟与提醒权限，以保证凌晨 3 点准时自动更换壁纸。
@@ -57,13 +57,16 @@
 5. **动态壁纸检测**：`getWallpaperInfo()` 非空时点名提示当前动态壁纸，不让用户误以为是本应用没生效
 6. **系统方式兜底**：校验不过时弹窗 + 常驻按钮「壁纸没变？用系统方式设置」，通过 `ACTION_ATTACH_DATA` + `FileProvider`（`com.dailywallpaper.fileprovider`，`file_paths.xml` 放行 `files/wallpapers/`）把图片交给系统 / 品牌自带壁纸界面；无应用可处理时退回 `ACTION_SET_WALLPAPER`
 7. **通知不再说谎**：自动更换成功且校验通过才发"每日壁纸已更新"；图下载成功但系统没接受时，改发"壁纸已下载，但系统没接受"，点开直达系统壁纸界面
+8. **自适应兜底**（v2.0.3）：一旦本机出现过"写入被吞"，兜底按钮文案自动变为「上次没能直接换掉 · 点这里用系统方式设置」，不用再自己找原因
+9. **壁纸诊断**（v2.0.3）：长按「设为壁纸」可查看机型、默认桌面包名、系统期望壁纸尺寸、动态壁纸、壁纸 id 前后变化与四条路径的成败，一键复制发给我即可定位
 
 ## 应用内设置
 
 | 设置项 | 说明 |
 | --- | --- |
 | 设为壁纸 | 将当前浏览的历史壁纸设为主屏 + 锁屏，并回读校验是否真的生效 |
-| 壁纸没变？用系统方式设置 | 兜底通道，把图片交给系统/品牌自带壁纸界面设置（各 ROM 兼容性最好） |
+| 壁纸没变？用系统方式设置 | 兜底通道，把图片交给系统/品牌自带壁纸界面设置（各 ROM 兼容性最好）；上次失败后文案会自动强化 |
+| 长按「设为壁纸」 | 查看壁纸诊断信息（桌面、尺寸、动态壁纸、壁纸 id、各路径成败），可复制 |
 | 获取今日壁纸 | 立即联网获取必应今日 4K 壁纸并保存到历史 |
 | ‹ › 前后选择 | 左右切换浏览历史壁纸；翻到底时自动联网加载更早一天（最多 5 天前，需联网） |
 | 每日凌晨 3 点自动更换 | 开关；开启时注册精确闹钟，关闭时取消 |
@@ -92,7 +95,7 @@ android.permission.RECEIVE_BOOT_COMPLETED # 开机恢复自动更换
 ```
 DailyWallpaper/
 ├── app/
-│   ├── build.gradle.kts          # 构建配置（minSdk 26 / targetSdk 36 / versionCode 7 / versionName 2.0.2）
+│   ├── build.gradle.kts          # 构建配置（minSdk 26 / targetSdk 36 / versionCode 8 / versionName 2.0.3）
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/com/dailywallpaper/
