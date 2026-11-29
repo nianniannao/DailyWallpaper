@@ -112,6 +112,19 @@
             android:textSize="16sp"
             app:cornerRadius="14dp" />
 
+        <!-- 兼容兜底：直接写入被 ROM/桌面吞掉时，走系统壁纸界面 -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCompat"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="2dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="@string/set_now_compat"
+            android:textSize="13sp"
+            app:cornerRadius="12dp" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnUpdate"
             android:layout_width="match_parent"

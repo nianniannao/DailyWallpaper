@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 路径：壁纸库文件都在 filesDir/wallpapers 下，供系统壁纸界面读取 -->
+<paths>
+    <files-path name="wallpapers" path="wallpapers/" />
+    <cache-path name="cache" path="." />
+</paths>

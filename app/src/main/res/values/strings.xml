@@ -7,6 +7,7 @@
 
     <string name="update_now">获取今日壁纸</string>
     <string name="set_now">设为壁纸</string>
+    <string name="set_now_compat">壁纸没变？用系统方式设置</string>
     <string name="updating">更新中…</string>
 
     <string name="no_wallpaper_yet">还没有壁纸</string>

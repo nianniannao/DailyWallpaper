@@ -2,11 +2,11 @@
 
 一款极简的安卓每日壁纸应用：联网抓取 **必应每日图片（4K UHD）**，每天凌晨 3:00 自动设置为主屏幕与锁屏壁纸，支持壁纸历史前后选择与**当日前 5 天壁纸在线浏览**。
 
-> 当前版本：**v2.0.1**（versionCode 6）
+> 当前版本：**v2.0.2**（versionCode 7）—— 修复"提示设置成功但壁纸没换"
 
 ## 下载安装
 
-- **APK 安装包**：[DailyWallpaper-2.0.1.apk](apk/DailyWallpaper-2.0.1.apk)（5.8 MB）
+- **APK 安装包**：[DailyWallpaper-2.0.2.apk](apk/DailyWallpaper-2.0.2.apk)（5.6 MB）
 - **Releases 页面**：<https://github.com/nianniannao/DailyWallpaper/releases/latest>
 
 安装步骤：下载 APK → 手机点击安装（允许未知来源）→ 首次打开时允许闹钟与提醒权限，以保证凌晨 3 点准时自动更换壁纸。
@@ -29,7 +29,9 @@
 - **必应每日 4K 壁纸（唯一来源）**：每日自动获取必应首页精选图（UHD 3840×2160 真 4K）
 - **凌晨 3 点精确自动更换**：使用 **AlarmManager 精确闹钟**（`setExactAndAllowWhileIdle`），熄屏/Doze 下也能在 03:00 准时触发；开机后自动恢复调度；无精确闹钟权限时自动降级并引导授权
 - **壁纸历史 + 前后选择**：每次更换自动保存历史（最多 30 张，存于应用目录）；预览图左右 `‹ ›` 切换浏览；本地历史翻到底时自动联网补载更早一天的必应壁纸（今天→昨天→前天…最多 5 天前）
-- **主屏 + 锁屏同步设置**：一次性同时更换
+- **主屏 + 锁屏同步设置，并回读校验**：写完立即用 `WallpaperManager.getWallpaperId` 变化 + 图像指纹比对确认是否真的生效，锁屏单独校验
+- **多桌面 / 多 ROM 兼容**：4 条写入路径依次兜底；校验不过时明确报"未生效"（不再假成功），并提供「用系统方式设置」通道（`ACTION_ATTACH_DATA` + FileProvider），交给各品牌自带壁纸引擎自己设置
+- **动态壁纸检测**：桌面正在跑动态壁纸时直接点名提示（动态壁纸会完全盖住静态壁纸，是"设了却没换"的常见真凶）
 - **极简权限**：联网 + 设置壁纸 + 通知（可选）+ 精确闹钟（可选）+ 开机恢复，无任何多余权限
 - **系统适配**：`minSdk 26`（Android 8.0）→ `targetSdk 36`（Android 16），适配 Android 15 / 16 / 17 强制边缘到边缘布局
 
@@ -42,11 +44,26 @@
 3. **权限引导**：Android 12+ 首次打开若未授予"闹钟与提醒"权限，界面显示引导条，一键跳转系统设置授权；未授权时自动降级为每天 3 点附近执行
 4. **手动兜底**：任何时刻可点"获取今日壁纸"立即强制更新
 
+## 壁纸设置兼容与生效校验（v2.0.2）
+
+旧版只要 `WallpaperManager` 写入不抛异常就提示"已设置为主屏与锁屏壁纸"，而部分 ROM 和第三方桌面会接受写入请求却不真正换图（主题壁纸引擎自管壁纸、桌面缓存旧图、动态壁纸占位），于是出现"显示成功，但壁纸没变"。
+
+现在的流程：
+
+1. **按系统期望尺寸解码**：用 `getDesiredMinimumWidth/Height`（回退屏幕分辨率）决定采样与缩放，避免 4K 原图写入后被系统二次拉伸
+2. **4 条写入路径依次尝试**：`setBitmap(FLAG_SYSTEM)` → 老式 `setBitmap()` → `setStream(FLAG_SYSTEM)` → `setStream(FLAG_SYSTEM or FLAG_LOCK)`，每条写入后立即校验，成功即停
+3. **回读校验**：`getWallpaperId(which)` 发生变化即视为生效；id 恒定不变（部分 ROM）时改比对回读壁纸的 16×16 灰度指纹（平均色差阈值 12）
+4. **锁屏单独写、单独校验**：锁屏失败不影响主屏结论，文案会区分"主屏已换，锁屏未单独生效"
+5. **动态壁纸检测**：`getWallpaperInfo()` 非空时点名提示当前动态壁纸，不让用户误以为是本应用没生效
+6. **系统方式兜底**：校验不过时弹窗 + 常驻按钮「壁纸没变？用系统方式设置」，通过 `ACTION_ATTACH_DATA` + `FileProvider`（`com.dailywallpaper.fileprovider`，`file_paths.xml` 放行 `files/wallpapers/`）把图片交给系统 / 品牌自带壁纸界面；无应用可处理时退回 `ACTION_SET_WALLPAPER`
+7. **通知不再说谎**：自动更换成功且校验通过才发"每日壁纸已更新"；图下载成功但系统没接受时，改发"壁纸已下载，但系统没接受"，点开直达系统壁纸界面
+
 ## 应用内设置
 
 | 设置项 | 说明 |
 | --- | --- |
-| 设为壁纸 | 将当前浏览的历史壁纸设为主屏 + 锁屏 |
+| 设为壁纸 | 将当前浏览的历史壁纸设为主屏 + 锁屏，并回读校验是否真的生效 |
+| 壁纸没变？用系统方式设置 | 兜底通道，把图片交给系统/品牌自带壁纸界面设置（各 ROM 兼容性最好） |
 | 获取今日壁纸 | 立即联网获取必应今日 4K 壁纸并保存到历史 |
 | ‹ › 前后选择 | 左右切换浏览历史壁纸；翻到底时自动联网加载更早一天（最多 5 天前，需联网） |
 | 每日凌晨 3 点自动更换 | 开关；开启时注册精确闹钟，关闭时取消 |
@@ -75,7 +92,7 @@ android.permission.RECEIVE_BOOT_COMPLETED # 开机恢复自动更换
 ```
 DailyWallpaper/
 ├── app/
-│   ├── build.gradle.kts          # 构建配置（minSdk 26 / targetSdk 36 / versionCode 6 / versionName 2.0.1）
+│   ├── build.gradle.kts          # 构建配置（minSdk 26 / targetSdk 36 / versionCode 7 / versionName 2.0.2）
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/com/dailywallpaper/
@@ -85,7 +102,7 @@ DailyWallpaper/
 │       │   ├── AlarmReceiver.kt       # 闹钟触发 + 开机恢复
 │       │   ├── network/WallpaperApi.kt
 │       │   ├── data/Prefs.kt
-│       │   └── util/                  # WallpaperSetter（主屏+锁屏）/ WallpaperNotifier
+│       │   └── util/                  # WallpaperSetter（多路径写入 + 生效校验 + 系统兜底）/ WallpaperNotifier
 │       └── res/                       # 布局、主题、自适应图标
 ├── build.gradle.kts
 ├── settings.gradle.kts
@@ -108,7 +125,9 @@ gradle assembleRelease
 ## 说明
 
 - 凌晨 3 点执行时手机需保持联网；离线时会重试直到成功
-- 部分厂商（MIUI / ColorOS 等）有壁纸管理策略，设置后可在系统壁纸设置中确认
+- 部分厂商（MIUI / HyperOS / ColorOS / MagicOS 等）有壁纸管理策略或主题壁纸引擎，应用直接写入可能被静默忽略；此时会收到"壁纸没有真正换掉"弹窗，点「用系统方式设置」交给系统壁纸界面即可
+- 若当前桌面开着动态壁纸，静态壁纸写得再成功也会被盖住；应用会点名提示动态壁纸名称，先关掉动态壁纸再设置
+- 自动更换也走同一套校验：只有确认生效才发"每日壁纸已更新"通知，否则发"壁纸已下载，但系统没接受"（点开直达系统壁纸界面）
 - 安卓 12+ 未授予"闹钟与提醒"权限时，将降级为每天 3 点前后执行（仍会自动更换，时间可能偏移）
 - 壁纸历史保存在应用私有目录，卸载应用会一并清除
 

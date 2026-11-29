@@ -1,6 +1,7 @@
 package com.dailywallpaper
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -27,6 +28,7 @@ import com.dailywallpaper.data.Prefs
 import com.dailywallpaper.data.WallpaperHistoryItem
 import com.dailywallpaper.util.WallpaperSetter
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPrev: TextView
     private lateinit var btnNext: TextView
     private lateinit var btnSet: MaterialButton
+    private lateinit var btnCompat: MaterialButton
     private lateinit var btnUpdate: MaterialButton
     private lateinit var swAuto: MaterialSwitch
     private lateinit var llExactAlarm: View
@@ -75,6 +78,12 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         updateExactAlarmUi()
         loadHistory()
+
+        // 从"未生效"通知点进来时，直接打开系统壁纸界面
+        if (intent.getBooleanExtra(EXTRA_OPEN_COMPAT, false)) {
+            intent.removeExtra(EXTRA_OPEN_COMPAT)
+            window.decorView.post { launchCompatSet() }
+        }
     }
 
     override fun onResume() {
@@ -92,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         btnPrev = findViewById(R.id.btnPrev)
         btnNext = findViewById(R.id.btnNext)
         btnSet = findViewById(R.id.btnSet)
+        btnCompat = findViewById(R.id.btnCompat)
         btnUpdate = findViewById(R.id.btnUpdate)
         swAuto = findViewById(R.id.swAuto)
         llExactAlarm = findViewById(R.id.llExactAlarm)
@@ -133,6 +143,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnSet.setOnClickListener { setCurrentWallpaper() }
+
+        // 常驻兜底入口：各家 ROM / 第三方桌面对直接写入支持不一，走系统界面最稳
+        btnCompat.setOnClickListener { launchCompatSet() }
 
         btnUpdate.setOnClickListener { updateNow() }
 
@@ -273,16 +286,87 @@ class MainActivity : AppCompatActivity() {
             return
         }
         btnSet.isEnabled = false
+        btnCompat.isEnabled = false
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { WallpaperSetter.setWallpaper(this@MainActivity, file) }
+                runCatching { WallpaperSetter.applyWallpaper(this@MainActivity, file) }
             }
             btnSet.isEnabled = true
-            result.onSuccess {
-                Toast.makeText(this@MainActivity, "已设置为主屏与锁屏壁纸", Toast.LENGTH_SHORT).show()
+            btnCompat.isEnabled = true
+            result.onSuccess { r ->
+                prefs.lastApplyVerified = r.applied
+                prefs.lastApplyNote = r.message
+                if (r.applied) {
+                    Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_SHORT).show()
+                } else {
+                    showNotAppliedDialog(r)
+                }
             }.onFailure {
-                Toast.makeText(this@MainActivity, "设置失败：${it.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this@MainActivity,
+                    "设置失败：${it.message ?: it.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
+        }
+    }
+
+    /** 写入被系统吞掉时的引导：换用系统壁纸界面（各品牌自带壁纸引擎都能识别） */
+    private fun showNotAppliedDialog(result: WallpaperSetter.ApplyResult) {
+        if (isFinishing || isDestroyed) return
+        val detail = buildString {
+            append(result.message)
+            append("\n\n")
+            append("不少品牌桌面（小米 / 华为 / 荣耀 / OPPO / vivo / 三星）和第三方桌面")
+            append("不认应用直接写入的壁纸，需要走系统自己的壁纸设置界面才生效。")
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("壁纸没有真正换掉")
+            .setMessage(detail)
+            .setPositiveButton("用系统方式设置") { _, _ -> launchCompatSet() }
+            .setNegativeButton("知道了", null)
+            .show()
+    }
+
+    /** 打开系统的「设为壁纸」界面（ACTION_ATTACH_DATA），失败再退到壁纸设置页 */
+    private fun launchCompatSet() {
+        val item = history.getOrNull(currentIndex)
+        if (item == null) {
+            Toast.makeText(this, "还没有可设置的壁纸", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val file = File(item.path)
+        if (!file.exists()) {
+            Toast.makeText(this, "壁纸文件不存在", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = WallpaperSetter.compatIntent(this, file)
+        val opened = if (intent != null) {
+            try {
+                startActivity(intent)
+                true
+            } catch (e: ActivityNotFoundException) {
+                false
+            }
+        } else {
+            false
+        }
+        if (!opened) {
+            try {
+                startActivity(WallpaperSetter.pickerIntent())
+                Toast.makeText(this, "请在系统壁纸界面里选择这张图", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "系统没有可用的壁纸设置界面", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_COMPAT, false)) {
+            intent.removeExtra(EXTRA_OPEN_COMPAT)
+            launchCompatSet()
         }
     }
 
@@ -304,7 +388,19 @@ class MainActivity : AppCompatActivity() {
                 WorkInfo.State.SUCCEEDED -> {
                     resetUpdateButton()
                     loadHistory()
-                    Toast.makeText(this@MainActivity, "今日壁纸已更新", Toast.LENGTH_SHORT).show()
+                    if (prefs.lastApplyVerified) {
+                        Toast.makeText(this@MainActivity, "今日壁纸已更新", Toast.LENGTH_SHORT).show()
+                    } else {
+                        // 下载成功但系统没真正接受写入：明确告知，并给系统方式入口
+                        showNotAppliedDialog(
+                            WallpaperSetter.ApplyResult(
+                                systemApplied = false,
+                                lockApplied = false,
+                                liveWallpaper = null,
+                                message = prefs.lastApplyNote.ifBlank { "系统没有真正应用这张壁纸" }
+                            )
+                        )
+                    }
                     removeWorkObserver()
                 }
                 WorkInfo.State.FAILED -> {
@@ -356,5 +452,10 @@ class MainActivity : AppCompatActivity() {
             v.updatePadding(top = bars.top, bottom = bars.bottom)
             insets
         }
+    }
+
+    companion object {
+        /** 通知点击时带上此标记：进入 App 直接打开系统壁纸设置界面 */
+        const val EXTRA_OPEN_COMPAT = "com.dailywallpaper.extra.OPEN_COMPAT"
     }
 }

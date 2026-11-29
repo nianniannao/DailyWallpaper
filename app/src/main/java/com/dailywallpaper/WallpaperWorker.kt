@@ -36,8 +36,8 @@ class WallpaperWorker(
             val target = File(historyDir, "wallpaper_$stamp.jpg")
             api.downloadToCache(info.url, target)
 
-            // 设置壁纸（主屏 + 锁屏）
-            WallpaperSetter.setWallpaper(applicationContext, target)
+            // 设置壁纸（主屏 + 锁屏），并回读校验是否真的生效
+            val apply = WallpaperSetter.applyWallpaper(applicationContext, target)
 
             // 记录状态与历史（最多保留 30 张，旧文件一并清理）
             val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())
@@ -45,13 +45,23 @@ class WallpaperWorker(
             prefs.lastTitle = info.title
             prefs.lastCopyright = info.copyright
             prefs.lastUpdateDate = now
+            prefs.lastApplyVerified = apply.applied
+            prefs.lastApplyNote = apply.message
             prefs.addHistory(
                 WallpaperHistoryItem(target.absolutePath, info.title, info.copyright, now)
             )
             cleanupHistory(historyDir, prefs)
 
-            WallpaperNotifier.notifyWallpaperUpdated(applicationContext, info.title, info.copyright, target)
-            Log.i(TAG, "壁纸更新成功：${info.title}")
+            if (apply.applied) {
+                WallpaperNotifier.notifyWallpaperUpdated(applicationContext, info.title, info.copyright, target)
+                Log.i(TAG, "壁纸更新成功（已校验生效）：${info.title}")
+            } else {
+                // 图已下载保存，但系统没接受写入：发"未生效"通知，点开走系统壁纸界面
+                WallpaperNotifier.notifyApplyNotVerified(
+                    applicationContext, info.title, apply.message
+                )
+                Log.w(TAG, "壁纸下载成功但未生效：${apply.message}")
+            }
             return Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "壁纸更新失败", e)

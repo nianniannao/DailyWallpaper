@@ -35,13 +35,7 @@ object WallpaperNotifier {
     }
 
     fun notifyWallpaperUpdated(context: Context, title: String, copyright: String, imageFile: File?) {
-        // 用户未授予通知权限（Android 13+）时静默跳过，不影响换壁纸功能
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        if (!notificationsAllowed(context)) return
 
         val intent = Intent(context, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
@@ -76,5 +70,45 @@ object WallpaperNotifier {
         } catch (_: SecurityException) {
             // 忽略：无通知权限
         }
+    }
+
+    /**
+     * 图已下载，但系统没真正接受写入（部分 ROM / 第三方桌面会静默忽略）。
+     * 用同一条通知 ID 覆盖"已更新"，并直接跳到系统壁纸界面，避免继续误导用户。
+     */
+    fun notifyApplyNotVerified(context: Context, title: String, note: String) {
+        if (!notificationsAllowed(context)) return
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_OPEN_COMPAT, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val pending = PendingIntent.getActivity(
+            context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("壁纸已下载，但系统没接受")
+            .setContentText(title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "$title\n\n$note\n\n点此用系统方式设置（兼容各品牌桌面）"
+            ))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
+        } catch (_: SecurityException) {
+            // 忽略：无通知权限
+        }
+    }
+
+    private fun notificationsAllowed(context: Context): Boolean {
+        return !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
 }

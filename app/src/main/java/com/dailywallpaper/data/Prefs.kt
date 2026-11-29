@@ -43,6 +43,16 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_LAST_DATE, "") ?: ""
         set(value) = sp.edit().putString(KEY_LAST_DATE, value).apply()
 
+    /** 最近一次设置壁纸是否经回读校验确认生效（false 表示系统吞掉了写入） */
+    var lastApplyVerified: Boolean
+        get() = sp.getBoolean(KEY_LAST_VERIFIED, true)
+        set(value) = sp.edit().putBoolean(KEY_LAST_VERIFIED, value).apply()
+
+    /** 最近一次设置壁纸的结果说明（用于提示与弹窗文案） */
+    var lastApplyNote: String
+        get() = sp.getString(KEY_LAST_NOTE, "") ?: ""
+        set(value) = sp.edit().putString(KEY_LAST_NOTE, value).apply()
+
     // ---------- 壁纸历史 ----------
 
     /** 新增一条历史（最新的在最前），自动裁剪到上限 */
@@ -169,6 +179,8 @@ class Prefs(context: Context) {
         private const val KEY_LAST_TITLE = "last_title"
         private const val KEY_LAST_COPY = "last_copy"
         private const val KEY_LAST_DATE = "last_date"
+        private const val KEY_LAST_VERIFIED = "last_verified"
+        private const val KEY_LAST_NOTE = "last_note"
         private const val KEY_H_PATHS = "h_paths"
         private const val KEY_H_TITLES = "h_titles"
         private const val KEY_H_COPY = "h_copy"
